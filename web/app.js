@@ -9,10 +9,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 /* ---------- settings ---------- */
-const DEFAULTS = { pw: '', myCourt: 0, capQ: 720, autoCap: false, keepDays: 3, ver: 2, pre: 15, post: 15, fmt: 'mp4' };
+const DEFAULTS = { pw: '', myCourt: 0, capQ: 720, autoCap: true, keepDays: 3, ver: 3, pre: 15, post: 15, fmt: 'mp4' };
 const settings = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('peva.settings') || '{}'));
-// v2: live copies are off by default and saved blocks expire after 3 days; reset older installs once
-if ((JSON.parse(localStorage.getItem('peva.settings') || '{}').ver || 0) < 2) { settings.autoCap = false; settings.keepDays = 3; settings.ver = 2; localStorage.setItem('peva.settings', JSON.stringify(settings)); }
+// v3: live copies on by default, saved blocks expire after 3 days; reset older installs once
+if ((JSON.parse(localStorage.getItem('peva.settings') || '{}').ver || 0) < 3) { settings.autoCap = true; settings.keepDays = 3; settings.ver = 3; localStorage.setItem('peva.settings', JSON.stringify(settings)); }
 const saveSettings = () => localStorage.setItem('peva.settings', JSON.stringify(settings));
 
 /* ---------- helpers ---------- */
@@ -248,7 +248,7 @@ class Capturer {
     m.capturing = true; this.meta = m;
     const url = await this.variantUrl();
     const pl = parseMedia(await fetchText(url), url);
-    this.first = pl;
+    this.first = pl; this.fresh = m.minN == null;
     if (m.minN == null) {
       const n0 = pl.segs[0].n, off = pl.offset || 0;
       let minN = n0;
@@ -261,6 +261,26 @@ class Capturer {
     }
     await PevaDB.put('saved', m);
   }
+  // Extend an existing copy backwards to the earliest segment the CDN still has ("catch up from start" after "just from now").
+  // Segments are stored by position (n - minN), so they are re-keyed upward by the number of segments added at the front.
+  async extendBack() {
+    const m = this.meta, pl = this.first, tpl = pl.segs[0].url, n0 = pl.segs[0].n;
+    if (m.offset0 < 15) return 0;
+    let lo = Math.max(0, n0 - Math.ceil((pl.offset || 0) / 11.9) - 3), hi = m.minN;
+    while (lo < hi) { const mid = (lo + hi) >> 1; (await this.exists(tpl, mid)) ? hi = mid : lo = mid + 1; }
+    const shift = m.minN - hi;
+    if (shift <= 0) return 0;
+    for (let i = m.have.length - 1; i >= 0; i--) { // high → low so a moved segment never lands on one still waiting to move
+      if (m.have[i]) { const buf = await PevaDB.get('segs', `${m.id}:${i}`); if (buf) await PevaDB.put('segs', buf, `${m.id}:${i + shift}`); }
+      await PevaDB.del('segs', `${m.id}:${i}`);
+    }
+    const pad = new Array(shift).fill(undefined);
+    m.have = pad.concat(m.have); m.durations = pad.concat(m.durations);
+    m.minN = hi; m.offset0 = Math.max(0, m.offset0 - shift * 12.0233); m.partial = m.offset0 > 60;
+    await PevaDB.put('saved', m);
+    return shift;
+  }
+  async halt() { this.stopped = true; if (this.runP) await this.runP; }
   async exists(tpl, n) {
     const c = new AbortController();
     try { const r = await fetch(tpl.replace(/\/\d+\.ts/, `/${n}.ts`), { signal: c.signal }); c.abort(); return r.ok; } catch (e) { return false; }
@@ -278,13 +298,14 @@ class Capturer {
   async tick() {
     const m = this.meta, url = await this.variantUrl();
     const pl = parseMedia(await fetchText(url), url), tpl = pl.segs[0].url;
-    const jobs = [];
+    const jobs = []; this.total = pl.segs[pl.segs.length - 1].n - m.minN + 1;
     // backfill anything missing between minN and the current window (gap after being away, or "catch up from start")
     for (let n = m.minN; n < pl.segs[0].n; n++) { const i = n - m.minN; if (m.have[i] === undefined) jobs.push({ url: tpl.replace(/\/\d+\.ts/, `/${n}.ts`), n, dur: SEG_DUR }); }
     pl.segs.forEach((s) => jobs.push({ url: s.url, n: s.n, dur: s.dur }));
     let k = 0;
     const worker = async () => { while (k < jobs.length && !this.stopped) { const j = jobs[k++]; await this.fetchSeg(j.url, j.n, j.dur); if (k % 4 === 0) { this.fill(); await PevaDB.put('saved', m); this.onUpdate(); } } };
     await Promise.all([worker(), worker(), worker()]);
+    this.total = pl.segs[pl.segs.length - 1].n - m.minN + 1; this.synced = !this.stopped;
     this.fill(); await PevaDB.put('saved', m); this.onUpdate();
     return pl.ended || this.live === false;
   }
@@ -313,7 +334,7 @@ function rng() {
 }
 function vmsg(html) { const el = $('#vmsg'); el.innerHTML = html || ''; el.classList.toggle('hidden', !html); }
 
-async function openPlayer(b) {
+async function openPlayer(b, seekWall) {
   if (!b) return;
   destroyPlayback();
   history.pushState({ p: 1 }, '');
@@ -322,8 +343,8 @@ async function openPlayer(b) {
   $('#pSub').textContent = `${b.start.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${tm(b.start)} – ${tm(b.stop)}`;
   const sib = state.bcs.filter((x) => +x.start === +b.start && +x.stop === +b.stop).sort((a, b) => a.court - b.court);
   $('#pCourts').innerHTML = sib.map((x) => `<button class="chip ${x.id === b.id ? 'on' : ''}" data-id="${x.id}">C${x.court}</button>`).join('');
-  $('#pCourts').querySelectorAll('button').forEach((el) => el.onclick = () => { if (el.dataset.id !== b.id) { const keep = P && P.streamTime(); openPlayer(sib.find((x) => x.id === el.dataset.id)).then(() => { if (keep && P) P.pendingSeek = keep; }); } });
-  P = { b, base: 0, t0: +b.start, marks: await PevaDB.marksFor(b.id), mode: '', hls: null, streamTime() { return vid.currentTime + this.base; } };
+  $('#pCourts').querySelectorAll('button').forEach((el) => el.onclick = () => { if (el.dataset.id !== b.id) { const wall = P && isFinite(vid.currentTime) ? P.t0 + P.streamTime() * 1000 : null; openPlayer(sib.find((x) => x.id === el.dataset.id), wall); } });
+  P = { b, seekWall, base: 0, t0: +b.start, marks: await PevaDB.marksFor(b.id), mode: '', hls: null, streamTime() { return vid.currentTime + this.base; } };
   $('#capInfo').textContent = ''; $('#progress').classList.add('hidden');
   renderMarks(); vmsg('Loading…');
   let view = null;
@@ -344,7 +365,7 @@ async function openPlayer(b) {
 }
 const localUrl = (id) => new URL(`local/${encodeURIComponent(id)}/index.m3u8`, location.href).href;
 
-async function startLive(b, saved) {
+async function startLive(b, saved, forceStart) {
   const mine = P;
   let cap = captures.get(b.id);
   if (!cap) {
@@ -355,7 +376,8 @@ async function startLive(b, saved) {
     const url = await probe.variantUrl(); const pl = parseMedia(await fetchText(url), url);
     if (P !== mine) return; // user left the player meanwhile
     if (isFinite(pl.offset)) mine.t0 = Date.now() - pl.offset * 1000; // wall-clock moment the stream began
-    if (!saved && pl.offset > 120) {
+    if (forceStart) fromStart = true;
+    else if (!saved && pl.offset > 120) {
       const est = (probe.bw || BPS[cap.q]) / 8 * pl.offset;
       fromStart = await new Promise((res) => {
         vmsg(`<div>The stream started ${fmtT(pl.offset)} ago.<br><br><button id="cu1" class="gold">Catch up from the start (≈ ${fmtBytes(est)})</button> <button id="cu2">Just from now</button></div>`);
@@ -366,23 +388,55 @@ async function startLive(b, saved) {
     }
     await cap.prepare(fromStart || (saved && saved.minN != null));
     if (P !== mine) return;
-    captures.set(b.id, cap); cap.run();
+    captures.set(b.id, cap); cap.runP = cap.run();
   }
+  hookCapture(cap);
+}
+function hookCapture(cap) {
   P.cap = cap; P.mode = 'live'; P.base = cap.meta.offset0 || 0;
   cap.onUpdate = (end) => {
     const m = cap.meta, dur = m.durations.reduce((a, d, i) => a + (m.have[i] ? d : 0), 0);
     $('#capInfo').textContent = `● Keeping a copy: ${fmtT(dur)} · ${fmtBytes(m.bytes)}${cap.err ? ' · retrying…' : ''}${end ? ' · stream ended' : ''}`;
     if (!P || P.cap !== cap) return;
-    if (!P.attached && m.have.filter(Boolean).length >= 2) { attach(localUrl(P.b.id), { live: true }); P.attached = true; }
+    if (!P.attached && P.catching) {
+      if (cap.synced) { P.catching = false; P.base = m.offset0 || 0; attach(localUrl(P.b.id), { live: true }); P.attached = true; }
+      else vmsg(`Catching up from the start… ${Math.min(99, Math.round(m.have.filter(Boolean).length / Math.max(1, cap.total || 1) * 100))}%`);
+    } else if (!P.attached && m.have.filter(Boolean).length >= 2) { attach(localUrl(P.b.id), { live: true }); P.attached = true; }
     if (end && P.hls) { /* playlist now has ENDLIST; hls.js will pick it up on next reload */ }
   };
   vmsg('Starting capture…'); cap.onUpdate();
 }
 
+// "Catch up from start": works whether or not a copy is already being kept (live-direct, "just from now", or a copy left from earlier).
+async function catchUpFromStart() {
+  const mine = P; if (!mine || !(mine.mode === 'live' || mine.mode === 'live-direct') || mine.catching) return;
+  const b = mine.b, saved = await PevaDB.get('saved', b.id), q = saved ? saved.quality : settings.capQ;
+  const missing = saved ? saved.offset0 : (Date.now() - +b.start) / 1000;
+  if (!confirm(`Download the part of this block you haven't kept, from the start (about ${fmtBytes(BPS[q] / 8 * Math.max(0, missing))})?`)) return;
+  const keep = mine.streamTime(); mine.catching = true; mine.attached = false; mine.pendingSeek = keep;
+  vmsg('Looking for the start…');
+  try {
+    const old = mine.cap; mine.cap = null; // detach first so the old capture's final update can't attach the player
+    if (old) await old.halt();
+    teardownMedia();
+    const cap = new Capturer(b, q);
+    await cap.prepare(true);
+    if (P !== mine) return;
+    if (!cap.fresh) await cap.extendBack();
+    if (P !== mine) return;
+    captures.set(b.id, cap); cap.runP = cap.run();
+    mine.mode = 'live'; mine.noMore = cap.meta.offset0 > 60; hookCapture(cap);
+    if (mine.noMore) toast('Only the last ~3 hours of a live block are available; downloading those', 5000);
+  } catch (e) { mine.catching = false; vmsg('Couldn’t catch up: ' + esc(e.message)); }
+}
+$('#bCatch').onclick = catchUpFromStart;
+
 function attach(url, { live } = {}) {
   teardownMedia();
   vmsg('');
   P.live = !!live; P.attached = true;
+  // switching courts: land on the same wall-clock moment the other court was showing
+  if (P.seekWall != null) { P.pendingSeek = Math.max(0, (P.seekWall - P.t0) / 1000); P.seekWall = null; }
   const startPos = P.pendingSeek != null ? P.pendingSeek - P.base : -1; P.pendingSeek = null;
   if (window.Hls && Hls.isSupported() && !(isSafari && nativeHls())) {
     const hls = new Hls({ startPosition: startPos, liveSyncDurationCount: 2, maxBufferLength: 60, backBufferLength: Infinity, enableWorker: true });
@@ -480,6 +534,7 @@ function updUI() {
   renderClockTicks(s, e);
   $('#bPlay').textContent = vid.paused ? '▶' : '❚❚';
   const behind = e - cur;
+  $('#bCatch').classList.toggle('hidden', !(live && !(P.catching) && !P.noMore && (!P.cap || P.cap.meta.partial)));
   $('#bLive').classList.toggle('hidden', !live); $('#bLive').style.opacity = behind > 25 ? 1 : .45;
   renderMarkPos();
 }
@@ -509,6 +564,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'j') seekBy(-10); else if (k === 'l') seekBy(10);
   else if (k === 'arrowleft') seekBy(-5); else if (k === 'arrowright') seekBy(5);
   else if (k === ',') { vid.pause(); vid.currentTime -= 1 / 30; } else if (k === '.') { vid.pause(); vid.currentTime += 1 / 30; }
+  else if (/^[1-5]$/.test(k)) { const c = [...$('#pCourts').querySelectorAll('button')].find((x) => x.textContent === 'C' + k); if (c) c.click(); }
   else if (k === 'h') addMark(); else if (k === 'm') $('#bVol').click(); else if (k === 'f') $('#bFs').click();
   else if (k === '[' || k === ']') { const sp = $('#speed'), i = Math.max(0, Math.min(sp.options.length - 1, sp.selectedIndex + (k === ']' ? 1 : -1))); sp.selectedIndex = i; sp.onchange({ target: sp }); }
   else if (k === 'escape') $('#pBack').click(); else used = false;
