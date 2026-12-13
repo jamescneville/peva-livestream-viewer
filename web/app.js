@@ -329,8 +329,12 @@ const isSafari = /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator
 const nativeHls = () => !!vid.canPlayType('application/vnd.apple.mpegurl');
 
 function rng() {
-  if (vid.seekable && vid.seekable.length) return [vid.seekable.start(0), vid.seekable.end(vid.seekable.length - 1)];
-  return [0, isFinite(vid.duration) ? vid.duration : 0];
+  let s = 0, e = 0;
+  if (vid.seekable && vid.seekable.length) { s = vid.seekable.start(0); e = vid.seekable.end(vid.seekable.length - 1); }
+  else if (isFinite(vid.duration)) e = vid.duration;
+  // Safari's native HLS can report an infinite/NaN range for live streams; never let that reach the UI math
+  if (!isFinite(s) || !isFinite(e) || e < s) { s = 0; e = isFinite(vid.currentTime) ? vid.currentTime : 0; }
+  return [s, e];
 }
 function vmsg(html) { const el = $('#vmsg'); el.innerHTML = html || ''; el.classList.toggle('hidden', !html); }
 
@@ -487,13 +491,13 @@ function clockAt(t, secs) {
 }
 function renderClockTicks(s, e) {
   const row = $('#clockrow');
-  if (!P || e <= s) { row.innerHTML = ''; row._h = ''; return; }
+  if (!P || !(e > s) || !isFinite(e)) { row.innerHTML = ''; row._h = ''; return; }
   const span = e - s, steps = [60, 300, 600, 900, 1800, 3600, 7200];
   const step = steps.find((x) => x >= span / 6) || 7200;
   const w0 = P.t0 + (s + P.base) * 1000, w1 = P.t0 + (e + P.base) * 1000;
   const first = Math.ceil(w0 / (step * 1000)) * step * 1000;
   let html = '';
-  for (let w = first; w <= w1; w += step * 1000) {
+  for (let w = first, n = 0; w <= w1 && n < 40; w += step * 1000, n++) {
     const p = ((w - w0) / (w1 - w0)) * 100;
     if (p < 3 || p > 97) continue;
     html += `<span style="left:${p.toFixed(2)}%">${new Date(w).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>`;
