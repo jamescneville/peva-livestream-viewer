@@ -103,12 +103,16 @@
           <div class="seekwrap">
             <div id="marks" class="markrow"></div>
             <input id="seek" type="range" min="0" max="1000" value="0" step="1">
+            <div id="stip" class="stip hidden"></div>
           </div>
+          <div id="clockrow" class="clockrow" aria-hidden="true"></div>
           <div class="crow">
             <button id="bPlay" title="Play/pause (Space)">▶</button>
             <button id="bM10" title="Back 10s (J)">−10</button>
             <button id="bP10" title="Forward 10s (L)">+10</button>
             <span id="time" class="time">0:00 / 0:00</span>
+            <span id="tod" class="time tod" title="Time of day at the playhead"></span>
+            <label class="gototime" title="Jump to a time of day">Go to <input id="gotoT" type="time" step="60"></label>
             <span class="grow"></span>
             <button id="bLive" class="hidden live-btn" title="Jump to live">● LIVE</button>
             <button id="bHL" class="gold" title="Add highlight (H)">★ Highlight</button>

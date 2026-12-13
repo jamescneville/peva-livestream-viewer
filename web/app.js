@@ -320,7 +320,7 @@ async function openPlayer(b) {
   const sib = state.bcs.filter((x) => +x.start === +b.start && +x.stop === +b.stop).sort((a, b) => a.court - b.court);
   $('#pCourts').innerHTML = sib.map((x) => `<button class="chip ${x.id === b.id ? 'on' : ''}" data-id="${x.id}">C${x.court}</button>`).join('');
   $('#pCourts').querySelectorAll('button').forEach((el) => el.onclick = () => { if (el.dataset.id !== b.id) { const keep = P && P.streamTime(); openPlayer(sib.find((x) => x.id === el.dataset.id)).then(() => { if (keep && P) P.pendingSeek = keep; }); } });
-  P = { b, base: 0, marks: await PevaDB.marksFor(b.id), mode: '', hls: null, streamTime() { return vid.currentTime + this.base; } };
+  P = { b, base: 0, t0: +b.start, marks: await PevaDB.marksFor(b.id), mode: '', hls: null, streamTime() { return vid.currentTime + this.base; } };
   $('#capInfo').textContent = ''; $('#progress').classList.add('hidden');
   renderMarks(); vmsg('Loading…');
   let view = null;
@@ -342,6 +342,7 @@ async function openPlayer(b) {
 const localUrl = (id) => new URL(`local/${encodeURIComponent(id)}/index.m3u8`, location.href).href;
 
 async function startLive(b, saved) {
+  const mine = P;
   let cap = captures.get(b.id);
   if (!cap) {
     cap = new Capturer(b, saved ? saved.quality : settings.capQ);
@@ -349,15 +350,19 @@ async function startLive(b, saved) {
     let fromStart = false;
     const probe = new Capturer(b, cap.q); probe.meta = { quality: cap.q };
     const url = await probe.variantUrl(); const pl = parseMedia(await fetchText(url), url);
+    if (P !== mine) return; // user left the player meanwhile
+    if (isFinite(pl.offset)) mine.t0 = Date.now() - pl.offset * 1000; // wall-clock moment the stream began
     if (!saved && pl.offset > 120) {
       const est = (probe.bw || BPS[cap.q]) / 8 * pl.offset;
       fromStart = await new Promise((res) => {
         vmsg(`<div>The stream started ${fmtT(pl.offset)} ago.<br><br><button id="cu1" class="gold">Catch up from the start (≈ ${fmtBytes(est)})</button> <button id="cu2">Just from now</button></div>`);
         $('#cu1').onclick = () => res(true); $('#cu2').onclick = () => res(false);
       });
+      if (P !== mine) return;
       vmsg('Starting capture…');
     }
     await cap.prepare(fromStart || (saved && saved.minN != null));
+    if (P !== mine) return;
     captures.set(b.id, cap); cap.run();
   }
   P.cap = cap; P.mode = 'live'; P.base = cap.meta.offset0 || 0;
@@ -407,17 +412,69 @@ function closePlayer() {
   if (document.fullscreenElement) document.exitFullscreen();
   if (state.view === 'saved') renderSaved(); else renderDay();
 }
-$('#pBack').onclick = () => { if (history.state && history.state.p) history.back(); else closePlayer(); };
-window.addEventListener('popstate', () => { if (!$('#player').classList.contains('hidden')) closePlayer(); });
+// Close immediately instead of waiting on history (iOS home-screen apps can swallow history.back()).
+let skipPop = 0;
+function leavePlayer() {
+  if ($('#player').classList.contains('hidden')) return;
+  closePlayer();
+  if (history.state && history.state.p) { skipPop++; history.back(); }
+}
+$('#pBack').addEventListener('click', leavePlayer);
+window.addEventListener('popstate', () => { if (skipPop) { skipPop--; return; } if (!$('#player').classList.contains('hidden')) closePlayer(); });
+
+/* time of day */
+// Stream time t (seconds from the start of the stream) → wall-clock time via P.t0.
+function clockAt(t, secs) {
+  const d = new Date((P ? P.t0 : 0) + t * 1000);
+  return d.toLocaleTimeString([], secs ? { hour: 'numeric', minute: '2-digit', second: '2-digit' } : { hour: 'numeric', minute: '2-digit' });
+}
+function renderClockTicks(s, e) {
+  const row = $('#clockrow');
+  if (!P || e <= s) { row.innerHTML = ''; row._h = ''; return; }
+  const span = e - s, steps = [60, 300, 600, 900, 1800, 3600, 7200];
+  const step = steps.find((x) => x >= span / 6) || 7200;
+  const w0 = P.t0 + (s + P.base) * 1000, w1 = P.t0 + (e + P.base) * 1000;
+  const first = Math.ceil(w0 / (step * 1000)) * step * 1000;
+  let html = '';
+  for (let w = first; w <= w1; w += step * 1000) {
+    const p = ((w - w0) / (w1 - w0)) * 100;
+    if (p < 3 || p > 97) continue;
+    html += `<span style="left:${p.toFixed(2)}%">${new Date(w).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>`;
+  }
+  if (row._h !== html) { row.innerHTML = html; row._h = html; }
+}
 
 /* controls */
 const seekEl = $('#seek');
 let dragging = false;
+const stip = $('#stip');
+function showTip(frac) {
+  const [s, e] = rng(); if (!P || e <= s) return;
+  const f = Math.min(1, Math.max(0, frac)), t = s + f * (e - s) + P.base;
+  stip.innerHTML = `${clockAt(t, true)}<br><span style="opacity:.7">${fmtT(t)}</span>`;
+  stip.style.left = `calc(8px + (100% - 16px) * ${f})`; stip.classList.remove('hidden');
+}
+seekEl.addEventListener('pointermove', (ev) => { const r = seekEl.getBoundingClientRect(); showTip((ev.clientX - r.left - 8) / (r.width - 16)); });
+seekEl.addEventListener('pointerleave', () => { if (!dragging) stip.classList.add('hidden'); });
+seekEl.addEventListener('input', () => showTip(seekEl.value / 1000));
+seekEl.addEventListener('change', () => stip.classList.add('hidden'));
+// Jump to a time of day (e.g. the start of a practice inside a long video)
+$('#gotoT').onchange = (ev) => {
+  const m = /^(\d+):(\d+)/.exec(ev.target.value); if (!m || !P) return;
+  const [s, e] = rng(), base = new Date(P.t0);
+  let w = new Date(base.getFullYear(), base.getMonth(), base.getDate(), +m[1], +m[2]).getTime();
+  if (w < P.t0 - 60000) w += 864e5; // past midnight
+  const t = (w - P.t0) / 1000 - P.base;
+  if (t < s || t > e) { toast('That time isn’t in this video'); return; }
+  vid.currentTime = t; vid.play().catch(() => {});
+};
 function updUI() {
   const [s, e] = rng(), cur = vid.currentTime;
   if (!dragging && e > s) seekEl.value = Math.round(((cur - s) / (e - s)) * 1000);
   const off = P ? P.base : 0, live = P && (P.mode === 'live' || P.mode === 'live-direct');
   $('#time').textContent = `${fmtT(cur + off)} / ${fmtT(e + off)}`;
+  $('#tod').textContent = P ? clockAt(cur + off, true) : '';
+  renderClockTicks(s, e);
   $('#bPlay').textContent = vid.paused ? '▶' : '❚❚';
   const behind = e - cur;
   $('#bLive').classList.toggle('hidden', !live); $('#bLive').style.opacity = behind > 25 ? 1 : .45;
@@ -467,7 +524,7 @@ function renderMarks() {
   P.marks.sort((a, b) => a.t - b.t);
   $('#hlCount').textContent = P.marks.length ? `${P.marks.length} saved` : '';
   const list = $('#hlList');
-  list.innerHTML = P.marks.length ? P.marks.map((m) => `<div class="hl" data-id="${m.id}"><div class="hh"><button class="t" data-a="go">${fmtT(m.t)}</button><input value="${esc(m.label)}" aria-label="Highlight note" data-a="label"><button class="ghost" data-a="del" title="Delete">✕</button></div><div class="ha"><button data-a="clip">Export clip</button><button class="ghost" data-a="mt">Move to now</button></div></div>`).join('')
+  list.innerHTML = P.marks.length ? P.marks.map((m) => `<div class="hl" data-id="${m.id}"><div class="hh"><button class="t" data-a="go" title="Stream time ${fmtT(m.t)}">${clockAt(m.t, true)}</button><input value="${esc(m.label)}" aria-label="Highlight note" data-a="label"><button class="ghost" data-a="del" title="Delete">✕</button></div><div class="ha"><button data-a="clip">Export clip</button><button class="ghost" data-a="mt">Move to now</button></div></div>`).join('')
     : '<div class="muted">Press ★ Highlight (or H) while watching to mark a moment. Notes and clips live here.</div>';
   list.querySelectorAll('.hl').forEach((row) => {
     const m = P.marks.find((x) => x.id === row.dataset.id);

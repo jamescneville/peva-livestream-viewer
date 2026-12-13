@@ -120,6 +120,14 @@ h2{font-size:1.05rem}
 .crow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .crow button,.crow select{padding:.35em .65em}
 .time{font-variant-numeric:tabular-nums;color:var(--mut);margin:0 6px}
+.tod{color:var(--gold)}
+.gototime{display:flex;align-items:center;gap:4px;font-size:.82rem;color:var(--mut)}
+.gototime input{padding:.25em .4em;width:8.5em;background:#111;color:#fff;border:1px solid var(--line);border-radius:6px;color-scheme:dark}
+.clockrow{position:relative;height:16px;margin:0 8px;pointer-events:none}
+.clockrow span{position:absolute;top:0;transform:translateX(-50%);font-size:.68rem;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
+.clockrow span::before{content:"";position:absolute;left:50%;top:-4px;height:4px;border-left:1px solid #555}
+.stip{position:absolute;bottom:34px;transform:translateX(-50%);background:var(--gold);color:#000;font-size:.78rem;font-weight:600;padding:.25em .6em;border-radius:6px;white-space:nowrap;pointer-events:none;z-index:5;text-align:center}
+.pbar #pBack{position:relative;z-index:2;min-height:40px;padding:.4em 1em}
 .live-btn{color:var(--red);border-color:var(--red)}
 .side{border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;padding:12px;gap:10px;background:var(--p1)}
 .sidehead{display:flex;justify-content:space-between;align-items:baseline}
