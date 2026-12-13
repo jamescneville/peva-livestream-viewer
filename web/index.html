@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>PEVA Livestream</title>
+  <meta name="theme-color" content="#000000">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="icons/logo-src.jpg" alt=""><div><b>Pittsburgh Elite</b><span>Livestream viewer</span></div></div>
+    <nav id="tabs">
+      <button data-view="watch" class="on">Watch</button>
+      <button data-view="saved">Saved</button>
+      <button data-view="settings">Settings</button>
+    </nav>
+    <span id="net" class="pill hidden">Offline</span>
+  </header>
+  <div class="goldbar"></div>
+
+  <main id="app">
+    <!-- WATCH -->
+    <section id="v-watch" class="view">
+      <div id="gate" class="notice hidden"></div>
+      <div id="livenow" class="livenow"></div>
+      <div class="split">
+        <div class="panel cal">
+          <div class="calhead">
+            <button id="prevM" aria-label="Previous month">‹</button>
+            <h2 id="monthLbl"></h2>
+            <button id="nextM" aria-label="Next month">›</button>
+            <button id="todayBtn" class="ghost">Today</button>
+          </div>
+          <div class="dow"><i>S</i><i>M</i><i>T</i><i>W</i><i>T</i><i>F</i><i>S</i></div>
+          <div id="grid" class="grid"></div>
+          <div class="legend"><span class="dot gold"></span>Recording <span class="dot red"></span>Live <span class="dot gray"></span>Upcoming</div>
+        </div>
+        <div class="panel day">
+          <div class="dayhead"><h2 id="dayLbl"></h2><div id="courtFilter" class="chips"></div></div>
+          <div id="blocks"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SAVED -->
+    <section id="v-saved" class="view hidden">
+      <div class="panel">
+        <div class="dayhead"><h2>Saved on this device</h2><span id="storageInfo" class="muted"></span></div>
+        <div id="savedList"></div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="v-settings" class="view hidden">
+      <div class="panel settings">
+        <h2>Settings</h2>
+        <label>Stream password
+          <div class="row"><input id="pw" type="password" autocomplete="off" placeholder="Password emailed by PEVA"><button id="pwShow" class="ghost" type="button">Show</button></div>
+          <small id="pwStatus" class="muted"></small>
+        </label>
+        <label>My usual court
+          <select id="myCourt"><option value="0">All courts</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+        </label>
+        <label>Live capture quality
+          <select id="capQ"><option value="360">360p (smallest)</option><option value="480">480p</option><option value="720">720p (best)</option></select>
+          <small class="muted" id="capEst"></small>
+        </label>
+        <label class="check"><input id="autoCap" type="checkbox"> Keep a copy of live streams while I watch (lets you scrub back and keeps it after you close the app)</label>
+        <div class="two">
+          <label>Highlight clip: seconds before <input id="pre" type="number" min="0" max="120"></label>
+          <label>seconds after <input id="post" type="number" min="0" max="300"></label>
+        </div>
+        <label>Export format
+          <select id="fmt"><option value="mp4">MP4 (plays everywhere, recommended)</option><option value="ts">TS (raw, lossless copy)</option></select>
+        </label>
+        <div class="row">
+          <button id="persist" class="ghost">Protect saved video from auto-cleanup</button>
+          <span id="persistInfo" class="muted"></span>
+        </div>
+        <div id="saveMsg" class="muted"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- PLAYER -->
+  <div id="player" class="player hidden">
+    <div class="pbar">
+      <button id="pBack" class="ghost">← Back</button>
+      <div class="ptitle"><b id="pTitle"></b><span id="pSub"></span></div>
+      <div id="pCourts" class="chips"></div>
+    </div>
+    <div class="pbody">
+      <div class="stage" id="stage">
+        <video id="vid" playsinline x-webkit-airplay="allow"></video>
+        <div id="vmsg" class="vmsg hidden"></div>
+        <div class="controls" id="controls">
+          <div class="seekwrap">
+            <div id="marks" class="markrow"></div>
+            <input id="seek" type="range" min="0" max="1000" value="0" step="1">
+          </div>
+          <div class="crow">
+            <button id="bPlay" title="Play/pause (Space)">▶</button>
+            <button id="bM10" title="Back 10s (J)">−10</button>
+            <button id="bP10" title="Forward 10s (L)">+10</button>
+            <span id="time" class="time">0:00 / 0:00</span>
+            <span class="grow"></span>
+            <button id="bLive" class="hidden live-btn" title="Jump to live">● LIVE</button>
+            <button id="bHL" class="gold" title="Add highlight (H)">★ Highlight</button>
+            <select id="speed" title="Speed ([ ])"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select>
+            <select id="qual" title="Quality"></select>
+            <button id="bVol" title="Mute (M)">🔊</button>
+            <button id="bCast" class="hidden" title="Cast to TV">⎙ Cast</button>
+            <button id="bAir" class="hidden" title="AirPlay">AirPlay</button>
+            <button id="bPip" title="Picture in picture">❐</button>
+            <button id="bFs" title="Fullscreen (F)">⛶</button>
+          </div>
+        </div>
+      </div>
+      <aside class="side">
+        <div class="sidehead"><h3>Highlights</h3><span id="hlCount" class="muted"></span></div>
+        <div id="hlList" class="hllist"></div>
+        <div class="actions">
+          <button id="bSave">Save block for offline</button>
+          <button id="bExport" class="ghost">Export full video</button>
+          <div id="progress" class="progress hidden"><div></div><span></span></div>
+          <div id="capInfo" class="muted"></div>
+        </div>
+        <details class="keys"><summary>Keyboard shortcuts</summary>
+          Space/K play · J/L ±10s · ←/→ ±5s · ,/. frame step · H highlight · [ ] speed · M mute · F fullscreen</details>
+      </aside>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="vendor/hls.min.js"></script>
+  <script src="vendor/mux.min.js"></script>
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

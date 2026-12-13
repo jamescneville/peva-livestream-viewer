@@ -1,0 +1,32 @@
+{
+  "name": "peva-livestream",
+  "productName": "PEVA Livestream",
+  "version": "1.0.0",
+  "description": "Watch, keep, scrub and highlight Pittsburgh Elite practice livestreams.",
+  "main": "main.js",
+  "author": "PEVA parent",
+  "license": "UNLICENSED",
+  "scripts": {
+    "prepare-web": "node scripts/copy-web.js",
+    "start": "npm run prepare-web && electron .",
+    "dist": "npm run prepare-web && electron-builder --publish never"
+  },
+  "dependencies": {
+    "bonjour-service": "^1.2.1",
+    "castv2-client": "^1.2.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.pevaviewer.livestream",
+    "productName": "PEVA Livestream",
+    "files": ["main.js", "preload.js", "app/**/*"],
+    "directories": { "buildResources": "build", "output": "dist" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true },
+    "mac": { "target": [{ "target": "dmg", "arch": ["universal"] }], "icon": "build/icon.png", "category": "public.app-category.sports" },
+    "dmg": { "title": "PEVA Livestream" }
+  }
+}
