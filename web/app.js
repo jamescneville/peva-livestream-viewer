@@ -9,8 +9,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 /* ---------- settings ---------- */
-const DEFAULTS = { pw: '', myCourt: 0, capQ: 720, autoCap: true, pre: 15, post: 15, fmt: 'mp4' };
+const DEFAULTS = { pw: '', myCourt: 0, capQ: 720, autoCap: false, keepDays: 3, ver: 2, pre: 15, post: 15, fmt: 'mp4' };
 const settings = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('peva.settings') || '{}'));
+// v2: live copies are off by default and saved blocks expire after 3 days; reset older installs once
+if ((JSON.parse(localStorage.getItem('peva.settings') || '{}').ver || 0) < 2) { settings.autoCap = false; settings.keepDays = 3; settings.ver = 2; localStorage.setItem('peva.settings', JSON.stringify(settings)); }
 const saveSettings = () => localStorage.setItem('peva.settings', JSON.stringify(settings));
 
 /* ---------- helpers ---------- */
@@ -203,7 +205,7 @@ $('#todayBtn').onclick = () => { state.day = new Date(); state.month = new Date(
 /* ---------- settings UI ---------- */
 function syncSettingsUI() {
   $('#pw').value = settings.pw; $('#myCourt').value = settings.myCourt; $('#capQ').value = settings.capQ;
-  $('#autoCap').checked = settings.autoCap; $('#pre').value = settings.pre; $('#post').value = settings.post; $('#fmt').value = settings.fmt;
+  $('#autoCap').checked = settings.autoCap; $('#keepDays').value = settings.keepDays; $('#pre').value = settings.pre; $('#post').value = settings.post; $('#fmt').value = settings.fmt;
   updCapEst(); pwStatus();
   if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((p) => $('#persistInfo').textContent = p ? '✓ Protected' : 'Not protected yet');
 }
@@ -220,6 +222,7 @@ $('#pw').oninput = (e) => { settings.pw = e.target.value.trim(); saveSettings();
 $('#pwShow').onclick = () => { const i = $('#pw'); i.type = i.type === 'password' ? 'text' : 'password'; $('#pwShow').textContent = i.type === 'password' ? 'Show' : 'Hide'; };
 $('#myCourt').onchange = (e) => { settings.myCourt = +e.target.value; state.courtFilter = settings.myCourt; saveSettings(); renderWatch(); };
 $('#capQ').onchange = (e) => { settings.capQ = +e.target.value; saveSettings(); updCapEst(); };
+$('#keepDays').onchange = (e) => { settings.keepDays = +e.target.value; saveSettings(); purgeOld(); };
 $('#autoCap').onchange = (e) => { settings.autoCap = e.target.checked; saveSettings(); };
 $('#pre').onchange = (e) => { settings.pre = Math.max(0, +e.target.value || 0); saveSettings(); };
 $('#post').onchange = (e) => { settings.post = Math.max(0, +e.target.value || 0); saveSettings(); };
@@ -697,6 +700,16 @@ async function nativeCastPicker(url, live) {
   } catch (e) { toast('Cast failed: ' + (e.message || e), 6000); }
 }
 
+/* ---------- auto cleanup ---------- */
+async function purgeOld() {
+  if (!settings.keepDays) return;
+  const cutoff = Date.now() - settings.keepDays * 864e5;
+  for (const m of await PevaDB.all('saved')) {
+    if (captures.has(m.id) || (m.savedAt || 0) > cutoff) continue;
+    await PevaDB.delSegs(m.id); await PevaDB.del('saved', m.id); // highlights are kept; they still work on the online recording
+  }
+}
+
 /* ---------- boot ---------- */
 const netUI = () => $('#net').classList.toggle('hidden', navigator.onLine);
 addEventListener('online', () => { netUI(); loadSchedule(); }); addEventListener('offline', netUI); netUI();
@@ -708,6 +721,7 @@ addEventListener('online', () => { netUI(); loadSchedule(); }); addEventListener
   if (hm) { settings.pw = decodeURIComponent(hm[1]).trim(); saveSettings(); history.replaceState(null, '', location.pathname + location.search); toast('Password saved on this device'); }
   // a capture interrupted by closing the app/tab is no longer running — finalise it so it plays as a normal VOD
   for (const m of await PevaDB.all('saved')) if (m.capturing && !captures.has(m.id)) { m.capturing = false; await PevaDB.put('saved', m); }
+  await purgeOld();
   await checkAccess();
   if (!settings.pw) showView('settings');
   await loadSchedule();

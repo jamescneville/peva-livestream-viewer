@@ -71,7 +71,11 @@
           <select id="capQ"><option value="360">360p (smallest)</option><option value="480">480p</option><option value="720">720p (best)</option></select>
           <small class="muted" id="capEst"></small>
         </label>
-        <label class="check"><input id="autoCap" type="checkbox"> Keep a copy of live streams while I watch (lets you scrub back and keeps it after you close the app)</label>
+        <label class="check"><input id="autoCap" type="checkbox"> Keep a copy of live streams while I watch (uses storage; lets you scrub back and keeps it after you close the app)</label>
+        <label>Delete saved copies after
+          <select id="keepDays"><option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option><option value="30">30 days</option><option value="0">Never</option></select>
+          <small class="muted">Frees space on this device. Highlights are kept, and older blocks can still be watched online for about a year.</small>
+        </label>
         <div class="two">
           <label>Highlight clip: seconds before <input id="pre" type="number" min="0" max="120"></label>
           <label>seconds after <input id="post" type="number" min="0" max="300"></label>
