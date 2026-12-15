@@ -314,7 +314,8 @@ class Capturer {
       m.have[i] = 1; m.durations[i] = dur || SEG_DUR; m.bytes += buf.byteLength;
     } catch (e) { if (e.notFound) { m.have[i] = 0; m.durations[i] = dur || SEG_DUR; } else throw e; }
   }
-  fill() { const m = this.meta; for (let i = 0; i < m.durations.length; i++) if (m.durations[i] == null) { m.durations[i] = SEG_DUR; m.have[i] = m.have[i] || 0; } }
+  fill() { const m = this.meta; for (let i = 0; i < m.durations.length; i++) if (m.durations[i] == null) m.durations[i] = SEG_DUR; }
+  pending() { const m = this.meta; for (let i = 0; i < m.durations.length; i++) if (m.have[i] === undefined) return true; return false; }
   async tick() {
     const m = this.meta, url = await this.variantUrl();
     const pl = parseMedia(await fetchText(url), url), tpl = pl.segs[0].url;
@@ -413,6 +414,7 @@ async function startLive(b, saved, forceStart) {
     await cap.prepare(fromStart || (saved && saved.minN != null));
     if (P !== mine) return;
     captures.set(b.id, cap); cap.runP = cap.run();
+    if (cap.pending()) mine.catching = true; // resuming an interrupted catch-up: wait for the earlier part before playing
   }
   hookCapture(cap);
 }
