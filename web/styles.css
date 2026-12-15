@@ -160,3 +160,18 @@ h2{font-size:1.05rem}
 .blkchips{display:flex;gap:6px;flex-wrap:wrap;padding:0 0 6px;overflow-x:auto}
 .blkchips:empty{display:none}
 .blkchips .chip{white-space:nowrap}
+
+/* compact live-now panel */
+.livenow{display:block;margin-bottom:18px}
+.livegrp{background:linear-gradient(180deg,#141414,#0d0d0d);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;display:grid;gap:10px}
+.livegrp+.livegrp{margin-top:10px}
+.livegrp .lh{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.livegrp .lh b{text-transform:uppercase;letter-spacing:.05em}
+.livegrp .lh span:last-child{color:var(--mut);font-size:.85rem}
+.livegrp .badge{position:static;display:inline-flex;align-items:center}
+.livegrp .livecard{position:static;display:flex;align-items:center;gap:7px;padding:.55em 1.1em;border-radius:99px;border:1px solid var(--red);background:transparent;font-weight:600;cursor:pointer}
+.livegrp .livecard::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--red);animation:pulse 1.2s infinite}
+.livegrp .livecard.mine{background:var(--gold);color:#000;border-color:var(--gold)}
+.livegrp .livecard.mine::before{background:#000}
+.livegrp .livecard:hover{border-color:var(--gold)}
+@media(max-width:600px){#bPip,.gototime,#qual{display:none!important}.crow{gap:8px}}

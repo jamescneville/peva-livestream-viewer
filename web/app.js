@@ -145,7 +145,9 @@ function renderWatch() {
   }
   const live = state.bcs.filter((b) => tfOf(b) === 'current');
   const ln = $('#livenow');
-  ln.innerHTML = live.length ? live.map((b) => `<button class="livecard" data-id="${b.id}"><span class="badge">LIVE</span><img src="${esc(b.poster || 'icons/logo-wide.jpg')}" alt=""><div class="t"><b>Court ${b.court}</b><span>${esc(labelFor(b))} · ${tm(b.start)}–${tm(b.stop)}</span></div></button>`).join('')
+  const lg = {}; live.forEach((b) => { (lg[`${+b.start}|${+b.stop}`] = lg[`${+b.start}|${+b.stop}`] || []).push(b); });
+  ln.innerHTML = live.length ? Object.values(lg).map((arr) => { arr.sort((a, b) => a.court - b.court); const f = arr[0];
+    return `<div class="livegrp"><div class="lh"><span class="badge">LIVE</span><b>${esc(labelFor(f))}</b><span>${tm(f.start)}–${tm(f.stop)}</span></div><div class="courts">${arr.map((b) => `<button class="livecard ${b.court === settings.myCourt ? 'mine' : ''}" data-id="${b.id}">Court ${b.court}</button>`).join('')}</div></div>`; }).join('')
     : `<div class="nolive">${anyOk ? 'No court is live right now. Pick a day below to watch a recording.' : ''}</div>`;
   ln.querySelectorAll('.livecard').forEach((el) => el.onclick = () => openPlayer(state.bcs.find((b) => b.id === el.dataset.id)));
   renderCal(); renderDay();
