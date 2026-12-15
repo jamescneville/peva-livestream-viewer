@@ -96,6 +96,26 @@ async function checkAccess() {
   return state.allowed;
 }
 
+/* ---------- block names (from PEVA's public practice calendar) ---------- */
+// blocks.json is built by the Pages workflow from the club's Google Calendar (browsers can't read it directly).
+let CAL = []; // [{s, e, n}] in ms
+async function loadBlocks() {
+  let doc = null;
+  for (const u of ['blocks.json', 'https://jamescneville.github.io/peva-livestream-viewer/blocks.json']) {
+    try { const r = await fetch(u, { cache: 'no-cache' }); if (r.ok) { const j = await r.json(); if (j && j.blocks) { doc = j; break; } } } catch (e) { /* try next */ }
+  }
+  if (doc) PevaDB.put('kv', doc, 'blocks'); else doc = await PevaDB.get('kv', 'blocks');
+  CAL = doc ? doc.blocks.map((x) => ({ s: Date.parse(x.s), e: Date.parse(x.e), n: shortName(x.n) })) : [];
+}
+function shortName(n) {
+  const note = (/\*([^*]+)\*/.exec(n) || [])[1];
+  const base = n.replace(/\*[^*]*\*/g, ' ').replace(/\s*\bpractice\b\s*/i, ' ').replace(/\s+/g, ' ').trim() || n;
+  return note ? `${base} (${note.trim()})` : base;
+}
+// calendar blocks that overlap a livestream block by at least 10 minutes
+const calFor = (b) => CAL.filter((c) => Math.min(c.e, +b.stop) - Math.max(c.s, +b.start) >= 600000);
+function labelFor(b) { const c = calFor(b); return c.length ? c.map((x) => x.n).join(' + ') : b.title; }
+
 /* ---------- schedule ---------- */
 const tfOf = (b) => { const n = Date.now(); return n < b.start ? 'future' : n > b.stop ? 'past' : 'current'; };
 function mkBc(x, i) {
@@ -125,7 +145,7 @@ function renderWatch() {
   }
   const live = state.bcs.filter((b) => tfOf(b) === 'current');
   const ln = $('#livenow');
-  ln.innerHTML = live.length ? live.map((b) => `<button class="livecard" data-id="${b.id}"><span class="badge">LIVE</span><img src="${esc(b.poster || 'icons/logo-src.jpg')}" alt=""><div class="t"><b>Court ${b.court}</b><span>${esc(b.title)} · ${tm(b.start)}–${tm(b.stop)}</span></div></button>`).join('')
+  ln.innerHTML = live.length ? live.map((b) => `<button class="livecard" data-id="${b.id}"><span class="badge">LIVE</span><img src="${esc(b.poster || 'icons/logo-wide.jpg')}" alt=""><div class="t"><b>Court ${b.court}</b><span>${esc(labelFor(b))} · ${tm(b.start)}–${tm(b.stop)}</span></div></button>`).join('')
     : `<div class="nolive">${anyOk ? 'No court is live right now. Pick a day below to watch a recording.' : ''}</div>`;
   ln.querySelectorAll('.livecard').forEach((el) => el.onclick = () => openPlayer(state.bcs.find((b) => b.id === el.dataset.id)));
   renderCal(); renderDay();
@@ -159,7 +179,7 @@ async function renderDay() {
   $('#blocks').innerHTML = keys.length ? keys.map((g) => {
     const arr = groups[g].sort((a, b) => a.court - b.court), f = arr[0];
     const mins = Math.round((f.stop - f.start) / 60000);
-    return `<div class="block"><div class="when"><b>${tm(f.start)} – ${tm(f.stop)}</b><span>${esc(f.title)} · ${Math.floor(mins / 60)}h ${mins % 60 ? mins % 60 + 'm' : ''}</span></div><div class="courts">${arr.map((b) => {
+    return `<div class="block"><div class="when"><b>${tm(f.start)} – ${tm(f.stop)}</b><span>${esc(labelFor(f))} · ${Math.floor(mins / 60)}h ${mins % 60 ? mins % 60 + 'm' : ''}</span></div><div class="courts">${arr.map((b) => {
       const tf = tfOf(b);
       return `<button data-id="${b.id}" class="${tf === 'current' ? 'live' : tf === 'future' ? 'soon' : ''} ${savedIds.has(b.id) ? 'saved' : ''}">Court ${b.court}${tf === 'current' ? ' · Live' : tf === 'future' ? ' · Upcoming' : ''}</button>`;
     }).join('')}</div></div>`;
@@ -343,7 +363,7 @@ async function openPlayer(b, seekWall) {
   destroyPlayback();
   history.pushState({ p: 1 }, '');
   $('#player').classList.remove('hidden'); document.body.style.overflow = 'hidden';
-  $('#pTitle').textContent = `Court ${b.court} · ${b.title}`;
+  $('#pTitle').textContent = `Court ${b.court} · ${labelFor(b)}`;
   $('#pSub').textContent = `${b.start.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${tm(b.start)} – ${tm(b.stop)}`;
   const sib = state.bcs.filter((x) => +x.start === +b.start && +x.stop === +b.stop).sort((a, b) => a.court - b.court);
   $('#pCourts').innerHTML = sib.map((x) => `<button class="chip ${x.id === b.id ? 'on' : ''}" data-id="${x.id}">C${x.court}</button>`).join('');
@@ -513,6 +533,22 @@ function renderClockTicks(s, e) {
   if (row._h !== html) { row.innerHTML = html; row._h = html; }
 }
 
+// Calendar blocks shown on the timeline and as jump buttons
+function renderBands(ax) {
+  const el = $('#bands'), cs = P ? calFor(P.b) : [];
+  if (!P || ax.a1 <= ax.a0 || !cs.length) { if (el._h) { el.innerHTML = ''; el._h = ''; } $('#blkChips').innerHTML = ''; $('#blkChips')._h = ''; return; }
+  const pos = (ms) => ((ms - P.t0) / 1000 - ax.a0) / (ax.a1 - ax.a0);
+  const html = cs.map((c, i) => { const l = Math.max(0, pos(c.s)), r = Math.min(1, pos(c.e)); return r > l ? `<i class="${i % 2 ? 'b2' : 'b1'}" style="left:${(l * 100).toFixed(2)}%;width:${((r - l) * 100).toFixed(2)}%" title="${esc(c.n)}"></i>` : ''; }).join('');
+  if (el._h !== html) { el.innerHTML = html; el._h = html; }
+  const chips = $('#blkChips'), ch = cs.map((c, i) => `<button class="chip" data-i="${i}" title="Jump to the start of this block">${esc(c.n)} · ${tm(new Date(c.s))}</button>`).join('');
+  if (chips._h !== ch) { chips.innerHTML = ch; chips._h = ch; chips.querySelectorAll('button').forEach((bt) => bt.onclick = () => jumpWall(cs[+bt.dataset.i].s)); }
+}
+function jumpWall(ms) {
+  const [s, e] = rng(), t = (ms - P.t0) / 1000 - P.base;
+  if (t < s || t > e) { toast(P.mode === 'live' ? 'That part isn’t stored. Use “From start” to fetch it' : 'That time isn’t in this video'); return; }
+  vid.currentTime = t; vid.play().catch(() => {});
+}
+
 /* controls */
 const seekEl = $('#seek');
 let dragging = false;
@@ -546,7 +582,9 @@ function updUI() {
   if (ax.full && e > s) { av.style.left = `calc(8px + (100% - 16px) * ${(s + ax.base - ax.a0) / (ax.a1 - ax.a0)})`; av.style.width = `calc((100% - 16px) * ${(e - s) / (ax.a1 - ax.a0)})`; }
   const off = P ? P.base : 0, live = P && (P.mode === 'live' || P.mode === 'live-direct');
   $('#time').textContent = `${fmtT(cur + off)} / ${fmtT(e + off)}`;
-  $('#tod').textContent = P ? clockAt(cur + off, true) : '';
+  const curBlk = P && (calFor(P.b).find((c) => { const w = P.t0 + (cur + off) * 1000; return w >= c.s && w < c.e; }) || null);
+  $('#tod').textContent = P ? clockAt(cur + off, true) + (curBlk ? ` · ${curBlk.n}` : '') : '';
+  renderBands(ax);
   renderClockTicks(ax.a0, ax.a1);
   $('#bPlay').textContent = vid.paused ? '▶' : '❚❚';
   const behind = e - cur;
@@ -746,7 +784,7 @@ $('#bCast').onclick = async () => {
     const sess = castCtx.getCurrentSession();
     const mi = new chrome.cast.media.MediaInfo(url, 'application/x-mpegurl');
     mi.streamType = live ? chrome.cast.media.StreamType.LIVE : chrome.cast.media.StreamType.BUFFERED;
-    mi.metadata = new chrome.cast.media.GenericMediaMetadata(); mi.metadata.title = `PEVA Court ${P.b.court} — ${P.b.title}`;
+    mi.metadata = new chrome.cast.media.GenericMediaMetadata(); mi.metadata.title = `PEVA Court ${P.b.court} — ${labelFor(P.b)}`;
     const req = new chrome.cast.media.LoadRequest(mi); req.currentTime = live ? undefined : Math.max(0, P.streamTime()); req.autoplay = true;
     await sess.loadMedia(req); vid.pause(); toast('Casting — control it from the TV or your phone. Tap Cast again to stop.', 5000);
   } catch (e) { if (e && e !== 'cancel' && e.message) toast('Cast: ' + e.message, 5000); }
@@ -794,6 +832,7 @@ addEventListener('online', () => { netUI(); loadSchedule(); }); addEventListener
   // a capture interrupted by closing the app/tab is no longer running — finalise it so it plays as a normal VOD
   for (const m of await PevaDB.all('saved')) if (m.capturing && !captures.has(m.id)) { m.capturing = false; await PevaDB.put('saved', m); }
   await purgeOld();
+  loadBlocks().then(() => { if (state.view === 'watch') renderWatch(); });
   await checkAccess();
   if (!settings.pw) showView('settings');
   await loadSchedule();

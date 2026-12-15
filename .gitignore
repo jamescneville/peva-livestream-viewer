@@ -1,3 +1,4 @@
 node_modules/
 desktop/app/
 desktop/dist/
+web/blocks.json

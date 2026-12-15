@@ -1,9 +1,11 @@
 name: Deploy web app to GitHub Pages
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 */4 * * *'   # refresh block names from the club calendar
   push:
     branches: [main]
-    paths: ['web/**', '.github/workflows/pages.yml']
+    paths: ['web/**', 'scripts/**', '.github/workflows/pages.yml']
 permissions:
   contents: read
   pages: write
@@ -16,6 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Build block names from the PEVA practice calendar
+        run: |
+          pip install icalendar recurring-ical-events
+          python scripts/make_blocks.py web/blocks.json || echo 'calendar unavailable; deploying without block names'
       - uses: actions/upload-pages-artifact@v3
         with: { path: web }
       - id: d

@@ -22,7 +22,7 @@ h2{font-size:1.05rem}
 
 .top{display:flex;align-items:center;gap:18px;padding:10px 18px;padding-top:max(10px,env(safe-area-inset-top))}
 .brand{display:flex;align-items:center;gap:12px}
-.brand img{width:46px;height:46px;border-radius:50%;object-fit:cover}
+.brand img{width:52px;height:52px;border-radius:50%;box-shadow:0 0 0 1px rgba(217,167,63,.45)}
 .brand b{display:block;font-size:1.15rem;letter-spacing:.06em;text-transform:uppercase}
 .brand span{color:var(--gold);font-size:.78rem;letter-spacing:.18em;text-transform:uppercase}
 #tabs{display:flex;gap:4px;margin-left:auto}
@@ -153,3 +153,10 @@ h2{font-size:1.05rem}
   .pbar .chips{margin-left:auto}
   .brand span{display:none}
 }
+
+.bands{position:absolute;left:8px;right:8px;top:12px;height:6px;border-radius:4px;overflow:hidden;pointer-events:none}
+.bands i{position:absolute;top:0;bottom:0;border-left:2px solid #000}
+.bands i.b1{background:rgba(255,255,255,.22)}.bands i.b2{background:rgba(255,255,255,.05)}
+.blkchips{display:flex;gap:6px;flex-wrap:wrap;padding:0 0 6px;overflow-x:auto}
+.blkchips:empty{display:none}
+.blkchips .chip{white-space:nowrap}

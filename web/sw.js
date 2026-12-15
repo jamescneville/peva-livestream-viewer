@@ -1,7 +1,7 @@
 importScripts('db.js');
-const CACHE = 'peva-shell-v1';
+const CACHE = 'peva-shell-v2';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'db.js', 'manifest.webmanifest',
-  'vendor/hls.min.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo-src.jpg'];
+  'vendor/hls.min.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo.png', 'icons/logo-wide.jpg'];
 const BASE = new URL(self.registration.scope).pathname;
 
 self.addEventListener('install', (e) => {

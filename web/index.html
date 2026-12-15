@@ -14,7 +14,7 @@
 </head>
 <body>
   <header class="top">
-    <div class="brand"><img src="icons/logo-src.jpg" alt=""><div><b>Pittsburgh Elite</b><span>Livestream viewer</span></div></div>
+    <div class="brand"><img src="icons/logo.png" alt="" width="52" height="52"><div><b>Pittsburgh Elite</b><span>Livestream viewer</span></div></div>
     <nav id="tabs">
       <button data-view="watch" class="on">Watch</button>
       <button data-view="saved">Saved</button>
@@ -104,8 +104,9 @@
         <video id="vid" playsinline x-webkit-airplay="allow"></video>
         <div id="vmsg" class="vmsg hidden"></div>
         <div class="controls" id="controls">
+          <div id="blkChips" class="blkchips"></div>
           <div class="seekwrap">
-            <div class="trk"></div><div id="avail" class="avail hidden" title="Scrubbable now"></div>
+            <div class="trk"></div><div id="avail" class="avail hidden" title="Scrubbable now"></div><div id="bands" class="bands"></div>
             <div id="marks" class="markrow"></div>
             <input id="seek" type="range" min="0" max="1000" value="0" step="1">
             <div id="stip" class="stip hidden"></div>
