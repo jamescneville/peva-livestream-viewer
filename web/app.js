@@ -489,12 +489,20 @@ function clockAt(t, secs) {
   const d = new Date((P ? P.t0 : 0) + t * 1000);
   return d.toLocaleTimeString([], secs ? { hour: 'numeric', minute: '2-digit', second: '2-digit' } : { hour: 'numeric', minute: '2-digit' });
 }
+// The timeline axis in stream seconds. On a live block with a kept copy it spans the whole scheduled block
+// (so the live spot sits where it belongs); otherwise it is just the playable range.
+function axis() {
+  const [s, e] = rng(), base = P ? P.base : 0;
+  let a0 = s + base, a1 = e + base, full = false;
+  if (P && P.mode === 'live' && isFinite(P.t0)) { a0 = 0; a1 = Math.max((+P.b.stop - P.t0) / 1000, e + base, 60); full = true; }
+  return { s, e, a0, a1, base, full };
+}
 function renderClockTicks(s, e) {
   const row = $('#clockrow');
   if (!P || !(e > s) || !isFinite(e)) { row.innerHTML = ''; row._h = ''; return; }
   const span = e - s, steps = [60, 300, 600, 900, 1800, 3600, 7200];
   const step = steps.find((x) => x >= span / 6) || 7200;
-  const w0 = P.t0 + (s + P.base) * 1000, w1 = P.t0 + (e + P.base) * 1000;
+  const w0 = P.t0 + s * 1000, w1 = P.t0 + e * 1000; // s, e are stream seconds here
   const first = Math.ceil(w0 / (step * 1000)) * step * 1000;
   let html = '';
   for (let w = first, n = 0; w <= w1 && n < 40; w += step * 1000, n++) {
@@ -510,9 +518,10 @@ const seekEl = $('#seek');
 let dragging = false;
 const stip = $('#stip');
 function showTip(frac) {
-  const [s, e] = rng(); if (!P || e <= s) return;
-  const f = Math.min(1, Math.max(0, frac)), t = s + f * (e - s) + P.base;
-  stip.innerHTML = `${clockAt(t, true)}<br><span style="opacity:.7">${fmtT(t)}</span>`;
+  const ax = axis(); if (!P || ax.a1 <= ax.a0) return;
+  const f = Math.min(1, Math.max(0, frac)), t = ax.a0 + f * (ax.a1 - ax.a0);
+  const avail = t >= ax.s + ax.base - 1 && t <= ax.e + ax.base + 1;
+  stip.innerHTML = `${clockAt(t, true)}<br><span style="opacity:.7">${fmtT(t)}${avail ? '' : ax.full && t > ax.e + ax.base ? ' · not yet' : ' · not stored'}</span>`;
   stip.style.left = `calc(8px + (100% - 16px) * ${f})`; stip.classList.remove('hidden');
 }
 seekEl.addEventListener('pointermove', (ev) => { const r = seekEl.getBoundingClientRect(); showTip((ev.clientX - r.left - 8) / (r.width - 16)); });
@@ -526,16 +535,19 @@ $('#gotoT').onchange = (ev) => {
   let w = new Date(base.getFullYear(), base.getMonth(), base.getDate(), +m[1], +m[2]).getTime();
   if (w < P.t0 - 60000) w += 864e5; // past midnight
   const t = (w - P.t0) / 1000 - P.base;
-  if (t < s || t > e) { toast('That time isn’t in this video'); return; }
+  if (t < s || t > e) { toast(P.mode === 'live' ? 'That time isn’t available yet or wasn’t stored' : 'That time isn’t in this video'); return; }
   vid.currentTime = t; vid.play().catch(() => {});
 };
 function updUI() {
-  const [s, e] = rng(), cur = vid.currentTime;
-  if (!dragging && e > s) seekEl.value = Math.round(((cur - s) / (e - s)) * 1000);
+  const ax = axis(), { s, e } = ax, cur = vid.currentTime;
+  if (!dragging && ax.a1 > ax.a0) seekEl.value = Math.round(((cur + ax.base - ax.a0) / (ax.a1 - ax.a0)) * 1000);
+  const av = $('#avail'); // the part of the block that can be scrubbed right now
+  av.classList.toggle('hidden', !ax.full || e <= s);
+  if (ax.full && e > s) { av.style.left = `calc(8px + (100% - 16px) * ${(s + ax.base - ax.a0) / (ax.a1 - ax.a0)})`; av.style.width = `calc((100% - 16px) * ${(e - s) / (ax.a1 - ax.a0)})`; }
   const off = P ? P.base : 0, live = P && (P.mode === 'live' || P.mode === 'live-direct');
   $('#time').textContent = `${fmtT(cur + off)} / ${fmtT(e + off)}`;
   $('#tod').textContent = P ? clockAt(cur + off, true) : '';
-  renderClockTicks(s, e);
+  renderClockTicks(ax.a0, ax.a1);
   $('#bPlay').textContent = vid.paused ? '▶' : '❚❚';
   const behind = e - cur;
   $('#bCatch').classList.toggle('hidden', !(live && !(P.catching) && !P.noMore && (!P.cap || P.cap.meta.partial)));
@@ -543,7 +555,7 @@ function updUI() {
   renderMarkPos();
 }
 setInterval(() => { if (P) updUI(); }, 250);
-seekEl.oninput = () => { dragging = true; const [s, e] = rng(); vid.currentTime = s + (seekEl.value / 1000) * (e - s); };
+seekEl.oninput = () => { dragging = true; const ax = axis(); const T = ax.a0 + (seekEl.value / 1000) * (ax.a1 - ax.a0); vid.currentTime = Math.min(ax.e, Math.max(ax.s, T - ax.base)); };
 seekEl.onchange = () => { dragging = false; };
 const seekBy = (d) => { const [s, e] = rng(); vid.currentTime = Math.min(e - 0.5, Math.max(s, vid.currentTime + d)); };
 $('#bPlay').onclick = () => (vid.paused ? vid.play() : vid.pause());
@@ -578,9 +590,9 @@ document.addEventListener('keydown', (e) => {
 /* ---------- highlights ---------- */
 function renderMarkPos() {
   if (!P) return;
-  const [s, e] = rng(), row = $('#marks');
-  if (e <= s) { row.innerHTML = ''; return; }
-  const html = P.marks.map((m) => { const p = ((m.t - P.base - s) / (e - s)) * 100; return p >= 0 && p <= 100 ? `<i style="left:${p}%"></i>` : ''; }).join('');
+  const ax = axis(), row = $('#marks');
+  if (ax.a1 <= ax.a0) { row.innerHTML = ''; return; }
+  const html = P.marks.map((m) => { const p = ((m.t - ax.a0) / (ax.a1 - ax.a0)) * 100; return p >= 0 && p <= 100 ? `<i style="left:${p}%"></i>` : ''; }).join('');
   if (row._h !== html) { row.innerHTML = html; row._h = html; }
 }
 function renderMarks() {

@@ -111,8 +111,10 @@ h2{font-size:1.05rem}
 .controls{padding:8px 12px 12px;background:linear-gradient(0deg,#000,#0a0a0a)}
 .seekwrap{position:relative;height:30px}
 #seek{position:absolute;inset:0;width:100%;margin:0;background:transparent;-webkit-appearance:none;appearance:none;height:30px;cursor:pointer}
-#seek::-webkit-slider-runnable-track{height:6px;background:#333;border-radius:4px}
-#seek::-moz-range-track{height:6px;background:#333;border-radius:4px}
+#seek::-webkit-slider-runnable-track{height:6px;background:transparent;border-radius:4px}
+#seek::-moz-range-track{height:6px;background:transparent;border-radius:4px}
+.trk{position:absolute;left:8px;right:8px;top:12px;height:6px;background:#2a2a2a;border-radius:4px}
+.avail{position:absolute;top:12px;height:6px;min-width:4px;background:linear-gradient(90deg,#7a5f22,var(--gold));border-radius:4px;opacity:.85}
 #seek::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--gold);margin-top:-5px;border:2px solid #000}
 #seek::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--gold);border:2px solid #000}
 .markrow{position:absolute;left:8px;right:8px;top:0;height:30px;pointer-events:none}
