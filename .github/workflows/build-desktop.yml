@@ -2,7 +2,11 @@ name: Build desktop installers
 on:
   workflow_dispatch:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['desktop/**', 'web/**', '.github/workflows/build-desktop.yml']
+concurrency: { group: installers, cancel-in-progress: true }
+permissions:
+  contents: write
 jobs:
   build:
     strategy:
@@ -28,3 +32,26 @@ jobs:
           path: |
             desktop/dist/*.exe
             desktop/dist/*.dmg
+
+  # Publishes the newest installers to one rolling release, so these links never change:
+  #   .../releases/latest/download/PEVA-Livestream-Viewer-windows.exe
+  #   .../releases/latest/download/PEVA-Livestream-Viewer-mac.dmg
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Publish to the rolling release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -la dist
+          NOTES="Latest PEVA Livestream Viewer installers (built from commit ${GITHUB_SHA::7}). Unsigned: on Windows choose More info, then Run anyway; on Mac right-click the app and choose Open."
+          if gh release view installers >/dev/null 2>&1; then
+            gh release edit installers --title "Latest installers" --notes "$NOTES" --latest
+          else
+            gh release create installers --title "Latest installers" --notes "$NOTES" --latest --target "$GITHUB_SHA"
+          fi
+          gh release upload installers dist/*.exe dist/*.dmg --clobber

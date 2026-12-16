@@ -25,8 +25,8 @@
     "files": ["main.js", "preload.js", "app/**/*"],
     "directories": { "buildResources": "build", "output": "dist" },
     "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true },
+    "nsis": { "artifactName": "PEVA-Livestream-Viewer-windows.${ext}", "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true },
     "mac": { "target": [{ "target": "dmg", "arch": ["universal"] }], "icon": "build/icon.png", "category": "public.app-category.sports" },
-    "dmg": { "title": "PEVA Livestream" }
+    "dmg": { "title": "PEVA Livestream", "artifactName": "PEVA-Livestream-Viewer-mac.${ext}" }
   }
 }
