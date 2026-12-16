@@ -44,5 +44,8 @@ cd desktop
 npm install
 npm run dist        # Windows: dist/*.exe   macOS: dist/*.dmg (must be built on a Mac)
 ```
-Or push this folder to GitHub and run the **Build desktop installers** workflow – it builds the Windows `.exe` and universal macOS `.dmg` and attaches them as artifacts.
+Or let GitHub build them: the **Build desktop installers** workflow runs on every change to `web/` or `desktop/`, builds the Windows `.exe` and universal macOS `.dmg`, and publishes them to one rolling release. These links never change and need no sign-in:
+
+- Windows: https://github.com/jamescneville/peva-livestream-viewer/releases/latest/download/PEVA-Livestream-Viewer-windows.exe
+- Mac: https://github.com/jamescneville/peva-livestream-viewer/releases/latest/download/PEVA-Livestream-Viewer-mac.dmg
 Installers are **unsigned**: Windows SmartScreen shows "More info → Run anyway", and on macOS right-click the app → Open the first time. Signing needs a paid certificate/Apple Developer account.
