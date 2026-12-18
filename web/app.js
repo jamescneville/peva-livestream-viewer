@@ -488,6 +488,7 @@ function attach(url, { live } = {}) {
 }
 function teardownMedia() { if (P && P.hls) { P.hls.destroy(); P.hls = null; } vid.removeAttribute('src'); vid.load(); }
 function destroyPlayback() {
+  air = null;
   if (P && P.cap) P.cap.stop();
   teardownMedia(); P = null;
 }
@@ -767,7 +768,8 @@ function showCastBtn() {
 }
 function initCastUI() {
   loadCastSdk(); showCastBtn();
-  if (window.WebKitPlaybackTargetAvailabilityEvent) {
+  if (window.WebKitPlaybackTargetAvailabilityEvent && !initCastUI.air) {
+    initCastUI.air = true;
     vid.addEventListener('webkitplaybacktargetavailabilitychanged', (e) => $('#bAir').classList.toggle('hidden', e.availability !== 'available'));
   }
 }
@@ -793,11 +795,28 @@ $('#bCast').onclick = async () => {
     await sess.loadMedia(req); vid.pause(); toast('Casting — control it from the TV or your phone. Tap Cast again to stop.', 5000);
   } catch (e) { if (e && e !== 'cancel' && e.message) toast('Cast: ' + e.message, 5000); }
 };
-$('#bAir').onclick = async () => {
-  // AirPlay from Safari: make sure the element is playing the online HLS URL, then show the picker.
-  if (P && P.mode === 'local') { try { const { url } = await castUrl(); const t = vid.currentTime; vid.src = url; vid.currentTime = t; vid.play(); } catch (e) { return toast('AirPlay needs the online stream: ' + e.message); } }
+// AirPlay: the TV fetches the stream itself, so it can't use the on-device copy (that is served from this phone).
+// Swap the element to the online stream, show the picker, and switch back to the saved copy when AirPlay ends.
+let air = null;
+$('#bAir').onclick = () => {
+  if (!P) return;
+  if (P.mode === 'local' || P.mode === 'live') {
+    const view = P.view; // cached when the player opened; no await here, so the tap still counts as a user gesture
+    if (!view || (view.status !== 'live' && view.status !== 'recorded')) return toast('AirPlay needs the online stream, which isn’t available for this block.');
+    const live = view.status === 'live';
+    air = { mode: P.mode, base: P.base, st: P.streamTime(), url: localUrl(P.b.id) };
+    P.mode = live ? 'live-direct' : 'remote'; P.base = 0; P.pendingSeek = live ? null : air.st;
+    attach(view.playlist, { live });
+  }
   if (vid.webkitShowPlaybackTargetPicker) vid.webkitShowPlaybackTargetPicker();
 };
+function restoreFromAir() {
+  const a = air; air = null; if (!a || !P) return;
+  const wasLive = a.mode === 'live', t = vid.currentTime;
+  P.mode = a.mode; P.base = a.base; P.pendingSeek = wasLive ? null : t;
+  attach(a.url, { live: wasLive });
+}
+vid.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => { if (air && !vid.webkitCurrentPlaybackTargetIsWireless) restoreFromAir(); });
 async function nativeCastPicker(url, live) {
   const devs = await window.pevaNative.castList();
   if (!devs.length) return toast('No Chromecast devices found on this network.');
